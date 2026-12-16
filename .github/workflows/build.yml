@@ -1,0 +1,48 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # Compiles only this module's files, against the current cores
+  module:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: azerothcore
+            repository: azerothcore/azerothcore-wotlk
+            ref: master
+          - name: playerbots
+            repository: mod-playerbots/azerothcore-wotlk
+            ref: Playerbot
+    name: module (${{ matrix.name }})
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: ${{ matrix.repository }}
+          ref: ${{ matrix.ref }}
+      - uses: actions/checkout@v5
+        with:
+          path: modules/mod-questparty
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build libboost-all-dev libmysqlclient-dev libssl-dev libreadline-dev libbz2-dev libncurses-dev
+      - name: Configure
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+            -DSCRIPTS=none -DMODULES=static -DWITH_WARNINGS=1 -DUSE_COREPCH=0 -DUSE_SCRIPTPCH=0 -DTOOLS_BUILD=none
+      - name: Compile the module
+        run: |
+          cd build
+          objects=$(ninja -t targets all | grep -o '^[^:]*mod-questparty/src/[^:]*\.o' | sort -u)
+          test -n "$objects"
+          ninja $objects

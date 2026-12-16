@@ -33,6 +33,13 @@ namespace
 
         return holders;
     }
+
+    // True if the core or an earlier open already prepared personal loot for the player.
+    bool HasPersonalLoot(Loot const* loot, ObjectGuid guid)
+    {
+        return loot->GetPlayerQuestItems().count(guid) || loot->GetPlayerFFAItems().count(guid) ||
+            loot->GetPlayerNonQuestNonFFAConditionalItems().count(guid);
+    }
 }
 
 class QuestPartyWorld : public WorldScript
@@ -110,10 +117,12 @@ public:
                 item.itemid, uint32(holders), uint32(loot->unlootedCount));
         }
 
+        // Include the opener: the core only fills loot when it is generated, so someone
+        // who was out of range back then has nothing prepared when they open it later.
         for (GroupReference* memberRef = group->GetFirstMember(); memberRef; memberRef = memberRef->next())
         {
             Player* member = memberRef->GetSource();
-            if (!member || member == player)
+            if (!member)
                 continue;
 
             if (!member->IsInWorld() || member->IsBeingTeleported())
@@ -128,8 +137,10 @@ public:
                 continue;
             }
 
-            bool alreadyFilled = loot->GetPlayerQuestItems().count(member->GetGUID()) > 0;
-            loot->FillNotNormalLootFor(member);
+            // Filling twice would try to store already looted currency items again.
+            bool alreadyFilled = HasPersonalLoot(loot, member->GetGUID());
+            if (!alreadyFilled)
+                loot->FillNotNormalLootFor(member);
 
             auto itr = loot->GetPlayerQuestItems().find(member->GetGUID());
             QP_DEBUG("  member {}: {}, {} quest items for them",
